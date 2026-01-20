@@ -1,0 +1,11 @@
+.toco-yellow-bg {
+  background-color: #ffd700;
+}
+
+.toco-yellow-hover-bg:hover {
+  background-color: #ffc300;
+}
+
+.toco-yellow-ring:focus {
+  --tw-ring-color: #ffd700;
+}

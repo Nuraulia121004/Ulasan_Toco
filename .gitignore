@@ -1,0 +1,8 @@
+__pycache__/
+model/
+venv/
+*.log
+*.tmp
+*.bak
+*.pyc
+.env

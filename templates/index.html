@@ -1,0 +1,44 @@
+{% extends "base.html" %} {% block title %}Beranda - Analisis Sentimen Ulasan Aplikasi Toco{% endblock %} {% block content %}
+<div class="text-center mb-10">
+  <h1 class="text-4xl font-extrabold text-gray-900 mb-2">Deteksi Sentimen Ulasan</h1>
+  <p class="text-lg text-gray-600"></p>
+</div>
+
+<div class="bg-white shadow-2xl rounded-xl p-8 mb-8 border border-gray-200">
+  <form method="POST">
+    <label for="user_text" class="block text-xl font-semibold text-gray-800 mb-4">Masukkan Teks Ulasan:</label>
+    <textarea
+      name="user_text"
+      id="user_text"
+      rows="6"
+      class="w-full border border-gray-300 rounded-lg p-4 text-gray-700 placeholder-gray-400 focus:ring-4 toco-yellow-ring focus:border-toco-yellow-bg transition duration-150 ease-in-out resize-none"
+      placeholder=""
+    >
+{{ text_input or '' }}</textarea
+    >
+
+    <button type="submit" class="mt-6 w-full toco-yellow-bg toco-yellow-hover-bg text-gray-900 font-bold py-3 rounded-xl shadow-lg transition duration-300 transform hover:scale-[1.01] focus:outline-none focus:ring-4 toco-yellow-ring">
+      Analisis Sentimen
+    </button>
+  </form>
+</div>
+
+{% if sentiment_result %}
+<div class="mt-8">
+  <h2 class="text-2xl font-bold text-gray-800 mb-4 border-b pb-2">Hasil Analisis</h2>
+
+  <div class="p-6 rounded-xl border-2 {{ result_class }} shadow-lg transition duration-500 hover:shadow-xl">
+    <p class="text-2xl font-extrabold">{{ sentiment_result }}</p>
+  </div>
+
+  <div class="mt-6 bg-white shadow-md rounded-xl p-6 border border-gray-200">
+    <p class="text-lg font-semibold text-gray-800 mb-3">Teks Asli:</p>
+    <p class="p-3 bg-gray-50 border border-gray-200 rounded-lg text-gray-700 italic">{{ text_input }}</p>
+  </div>
+</div>
+
+<div class="mt-10 bg-white shadow-md rounded-xl p-6">
+  <h2 class="text-xl font-semibold mb-4">Distribusi Sentimen</h2>
+  <canvas id="combinedChart" height="120"></canvas>
+</div>
+{% endif %} {% endblock %}
