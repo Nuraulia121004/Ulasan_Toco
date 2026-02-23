@@ -1,177 +1,175 @@
-// ===============================
-// GRAFIK SENTIMEN
-// ===============================
+const COLORS = {
+  positif: "rgba(34,197,94,0.8)",
+  negatif: "rgba(239,68,68,0.8)",
+};
+
+const MONTH_NAMES = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+
+let komentarChart;
+
+let currentRange = "daily";
+let currentPlatform = "";
+let currentMonth = "";
+let currentDay = "";
 
 document.addEventListener("DOMContentLoaded", () => {
-  const { positif, negatif } = window.chartData;
+  initSentimentChart();
+  initKomentarChart();
+  initGlobalFilters();
+});
 
-  const ctx = document.getElementById("combinedChart").getContext("2d");
+function initSentimentChart() {
+  const el = document.getElementById("combinedChart");
+  if (!el || !window.chartData) return;
 
-  const positifGradient = ctx.createLinearGradient(0, 0, 0, 400);
-  positifGradient.addColorStop(0, "rgba(34,197,94,0.9)");
-  positifGradient.addColorStop(1, "rgba(34,197,94,0.4)");
-
-  const negatifGradient = ctx.createLinearGradient(0, 0, 0, 400);
-  negatifGradient.addColorStop(0, "rgba(239,68,68,0.9)");
-  negatifGradient.addColorStop(1, "rgba(239,68,68,0.4)");
-
-  new Chart(ctx, {
+  new Chart(el, {
     type: "bar",
     data: {
       labels: ["Positif", "Negatif"],
       datasets: [
         {
-          label: "Jumlah Sentimen",
-          data: [positif, negatif],
-          backgroundColor: [positifGradient, negatifGradient],
+          data: [window.chartData.positif || 0, window.chartData.negatif || 0],
+          backgroundColor: [COLORS.positif, COLORS.negatif],
           borderRadius: 8,
-          maxBarThickness: 60,
         },
       ],
     },
     options: {
       responsive: true,
-      plugins: {
-        legend: { display: false },
-      },
+      plugins: { legend: { display: false } },
       scales: {
-        y: {
-          beginAtZero: true,
-          ticks: { precision: 0 },
-        },
+        y: { beginAtZero: true },
       },
     },
   });
-});
+}
 
-// ===============================
-// GRAFIK KOMENTAR + FILTER
-// ===============================
+function initKomentarChart() {
+  const el = document.getElementById("komentarChart");
+  if (!el || !window.chartData) return;
 
-let komentarChart; // buat global
-
-document.addEventListener("DOMContentLoaded", () => {
-  const ctx2 = document.getElementById("komentarChart").getContext("2d");
-
-  komentarChart = new Chart(ctx2, {
+  komentarChart = new Chart(el, {
     type: "bar",
     data: {
-      labels: window.chartData.labels,
-      datasets: [
-        {
-          label: "Total Komentar",
-          data: window.chartData.commentCounts,
-          backgroundColor: "rgba(54, 162, 235, 0.5)",
-          borderColor: "rgb(54, 162, 235)",
-          borderWidth: 2,
-        },
-        {
-          label: "Tren Komentar",
-          type: "line",
-          data: window.chartData.commentCounts,
-          borderColor: "rgb(255, 99, 132)",
-          borderWidth: 3,
-          fill: false,
-          tension: 0.3,
-        },
-      ],
+      labels: [],
+      datasets: [],
     },
     options: {
       responsive: true,
       scales: {
+        x: { stacked: false },
         y: {
+          stacked: false,
           beginAtZero: true,
+          title: {
+            display: true,
+            text: "Jumlah Komentar",
+          },
         },
       },
     },
   });
 
-  // Simpan data asli untuk filtering
-  initializeFilter();
-});
-
-// ===============================
-// FUNGSI FILTER DATA
-// ===============================
-
-// --- Filter Mingguan ---
-function groupByWeek(labels, data) {
-  const result = {};
-
-  labels.forEach((date, i) => {
-    const d = new Date(date);
-    const year = d.getFullYear();
-
-    // perhitungan minggu
-    const week = Math.ceil(((d - new Date(year, 0, 1)) / 86400000 + new Date(year, 0, 1).getDay() + 1) / 7);
-
-    const key = `${year}-W${week}`;
-    result[key] = (result[key] || 0) + data[i];
-  });
-
-  return {
-    labels: Object.keys(result),
-    data: Object.values(result),
-  };
+  updateAllCharts();
 }
 
-// --- Filter Bulanan ---
-function groupByMonth(labels, data) {
-  const result = {};
-
-  labels.forEach((date, i) => {
-    const d = new Date(date);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-    result[key] = (result[key] || 0) + data[i];
+function initGlobalFilters() {
+  document.getElementById("filterRange")?.addEventListener("change", (e) => {
+    currentRange = e.target.value;
+    updateAllCharts();
   });
 
-  return {
-    labels: Object.keys(result),
-    data: Object.values(result),
-  };
-}
-
-// --- Filter Tahunan ---
-function groupByYear(labels, data) {
-  const result = {};
-
-  labels.forEach((date, i) => {
-    const d = new Date(date);
-    const key = `${d.getFullYear()}`;
-    result[key] = (result[key] || 0) + data[i];
+  document.getElementById("filterPlatform")?.addEventListener("change", (e) => {
+    currentPlatform = e.target.value;
+    updateAllCharts();
   });
 
-  return {
-    labels: Object.keys(result),
-    data: Object.values(result),
-  };
+  document.getElementById("filterMonth")?.addEventListener("change", (e) => {
+    currentMonth = e.target.value;
+    updateAllCharts();
+  });
+
+  document.getElementById("filterDay")?.addEventListener("change", (e) => {
+    currentDay = e.target.value;
+    updateAllCharts();
+  });
 }
 
-// ===============================
-// EVENT HANDLER FILTER
-// ===============================
+function updateAllCharts() {
+  const timeline = window.chartData.timeline || {};
+  const grouped = {};
+  const orderedKeys = [];
 
-function initializeFilter() {
-  const originalLabels = window.chartData.labels;
-  const originalData = window.chartData.commentCounts;
+  Object.entries(timeline).forEach(([date, platforms]) => {
+    const d = new Date(date);
+    if (isNaN(d)) return;
 
-  document.getElementById("filterRange").addEventListener("change", function () {
-    let type = this.value;
-    let newData;
+    if (currentMonth !== "" && d.getMonth().toString() !== currentMonth) return;
 
-    if (type === "weekly") {
-      newData = groupByWeek(originalLabels, originalData);
-    } else if (type === "monthly") {
-      newData = groupByMonth(originalLabels, originalData);
-    } else if (type === "yearly") {
-      newData = groupByYear(originalLabels, originalData);
+    if (currentDay !== "" && d.getDay().toString() !== currentDay) return;
+
+    let key;
+
+    if (currentRange === "yearly") {
+      key = `${d.getFullYear()}`;
+    } else if (currentRange === "monthly") {
+      key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    } else if (currentRange === "weekly") {
+      const week = Math.ceil(d.getDate() / 7);
+      key = `${d.getFullYear()}-${d.getMonth()}-W${week}`;
     } else {
-      newData = { labels: originalLabels, data: originalData };
+      key = date;
     }
 
-    komentarChart.data.labels = newData.labels;
-    komentarChart.data.datasets[0].data = newData.data;
-    komentarChart.data.datasets[1].data = newData.data;
-    komentarChart.update();
+    if (!grouped[key]) {
+      grouped[key] = { positif: 0, negatif: 0 };
+      orderedKeys.push(key);
+    }
+
+    Object.entries(platforms).forEach(([platform, val]) => {
+      if (currentPlatform && platform !== currentPlatform) return;
+
+      grouped[key].positif += val.positif || 0;
+      grouped[key].negatif += val.negatif || 0;
+    });
   });
+
+  orderedKeys.sort((a, b) => {
+    return new Date(a) - new Date(b);
+  });
+
+  const labels = orderedKeys.map((k) => {
+    if (currentRange === "weekly") {
+      const [y, m, w] = k.split("-");
+      return `Minggu ${w.replace("W", "")} ${MONTH_NAMES[m]} ${y}`;
+    }
+
+    if (currentRange === "monthly") {
+      const [y, m] = k.split("-");
+      return `${MONTH_NAMES[m - 1]} ${y}`;
+    }
+
+    if (currentRange === "yearly") {
+      return k;
+    }
+
+    return k;
+  });
+
+  komentarChart.data.labels = labels;
+
+  komentarChart.data.datasets = [
+    {
+      label: "Positif",
+      data: orderedKeys.map((k) => grouped[k].positif),
+      backgroundColor: COLORS.positif,
+    },
+    {
+      label: "Negatif",
+      data: orderedKeys.map((k) => grouped[k].negatif),
+      backgroundColor: COLORS.negatif,
+    },
+  ];
+
+  komentarChart.update();
 }

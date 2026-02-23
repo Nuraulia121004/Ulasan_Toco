@@ -6,26 +6,26 @@ import pickle
 import mysql.connector
 from datetime import datetime
 from nltk.corpus import stopwords
-from flask import redirect, url_for, session
+from collections import defaultdict
+from flask import redirect, url_for
 from nltk.tokenize import word_tokenize
 from flask import Flask, render_template, request
 from Sastrawi.Stemmer.StemmerFactory import StemmerFactory
 
 app = Flask(__name__)
-app.secret_key = "ulasan-toco-secret"
 
 try:
     with open('model/svm.pkl', 'rb') as model_file:
         svm_model = pickle.load(model_file)
     with open('model/tfidf_vectorizer.pkl', 'rb') as vectorizer_file:
         tfidf_vectorizer = pickle.load(vectorizer_file)
-    print("✅ Model dan Vectorizer berhasil dimuat.")
+    print("Model dan Vectorizer berhasil dimuat.")
 except FileNotFoundError:
-    print("❌ ERROR: File model/vectorizer tidak ditemukan.")
+    print("ERROR: File model/vectorizer tidak ditemukan.")
     svm_model = None
     tfidf_vectorizer = None
 except Exception as e:
-    print(f"❌ ERROR saat memuat model: {e}")
+    print(f"ERROR saat memuat model: {e}")
     svm_model = None
     tfidf_vectorizer = None
 
@@ -39,7 +39,7 @@ except LookupError:
     nltk.download('punkt')
     list_stopwords = set(stopwords.words('indonesian'))
 
-normalisasi_map = {
+normalisasi_map = {  # kamus normalisasi kata tidak baku -> baku
     'tdk':'tidak','tak':'tidak','ga':'tidak','gk':'tidak','gak':'tidak','nggak':'tidak','ngga':'tidak','enggak':'tidak','ndak':'tidak','tdak':'tidak','ngk':'tidak',
 'bgus':'bagus','bgs':'bagus','bngus':'bagus','bgaus':'bagus','baguuss':'bagus','mantap':'bagus','mantul':'bagus','jos':'bagus','sip':'bagus','sippp':'bagus',
 'ok':'baik','oke':'baik','okeh':'baik','okey':'baik','good':'baik','gud':'baik','nice':'baik','recommended':'direkomendasikan','rekomen':'direkomendasikan',
@@ -72,7 +72,7 @@ normalisasi_map = {
 }
 
 def clean_text(text):
-    text = text.lower() #- Case folding untuk mengubah huruf kecil
+    text = text.lower()
     text = re.sub(r'http\S+|www\S+|https\S+', '', text)
     text = re.sub(r'\d+', '', text)
     text = re.sub(r'[^\w\s]', '', text)
@@ -80,23 +80,20 @@ def clean_text(text):
     text = re.sub(r'ðŸ\w+|ï\w+', '', text)
     text = re.sub(r'\s+', ' ', text).strip()
     return text
-# Fungsi normalisasi: mengganti kata singkatan sesuai normalisasi_map
+
 def normalize_text(text):
     words = text.split()
     normalized = [normalisasi_map.get(word, word) for word in words]
     return ' '.join(normalized)
 
-# Fungsi stopword removal: menghapus kata umum Bahasa Indonesia
 def remove_stopwords(text):
     words = word_tokenize(text)
     words = [word for word in words if word not in list_stopwords]
     return ' '.join(words)
 
-# Fungsi stemming: mengubah kata ke bentuk dasar
 def stem_text(text):
     return stemmer.stem(text)
 
-# Pipeline preprocessing lengkap: clean → normalisasi → stopword → stemming
 def preprocess_text(text):
     text = clean_text(text)
     text = normalize_text(text)
@@ -121,9 +118,9 @@ def save_result_to_db(text, sentiment):
         db.commit()
         cursor.close()
         db.close()
-        print("✔ Data berhasil disimpan ke database.")
+        print("Data berhasil disimpan ke database.")
     except Exception as e:
-        print("❌ Gagal menyimpan ke database:", e)
+        print("Gagal menyimpan ke database:", e)
 
 def predict_sentiment(text):
     if svm_model is None or tfidf_vectorizer is None:
@@ -152,27 +149,22 @@ def predict_sentiment(text):
         css_class = "bg-gray-100 border-gray-400 text-gray-800"
 
     return sentiment_text, css_class, processed_text
-
+    
 def get_comment_trend():
-    import csv
-    from datetime import datetime
-    from collections import defaultdict
-
-    file_path = "docs/3000.csv"
+    file_path = "docs/uploaded.csv" if os.path.exists("docs/uploaded.csv") else "docs/3000.csv"
     date_count = defaultdict(int)
 
     try:
         with open(file_path, "r", encoding="utf-8") as file:
             reader = csv.DictReader(file, delimiter=';')
             for row in reader:
-                at_value = row["at"]
                 try:
-                    dt = datetime.strptime(at_value, "%Y-%m-%d %H:%M:%S").date()
+                    dt = datetime.strptime(row["at"], "%d/%m/%Y %H:%M").date()
                     date_count[str(dt)] += 1
                 except:
                     pass
 
-        sorted_dates = sorted(date_count.items(), key=lambda x: x[0])
+        sorted_dates = sorted(date_count.items())
 
         labels = [d[0] for d in sorted_dates]
         counts = [d[1] for d in sorted_dates]
@@ -183,13 +175,44 @@ def get_comment_trend():
         print("CSV Error:", e)
         return [], []
 
+def get_comment_trend_by_platform(platform=None):
+    file_path = "docs/uploaded.csv" if os.path.exists("docs/uploaded.csv") else "docs/3000.csv"
+
+    timeline = defaultdict(lambda: defaultdict(lambda: {"positif": 0, "negatif": 0}))
+    date_count = defaultdict(int)
+
+    with open(file_path, "r", encoding="utf-8") as file:
+        reader = csv.DictReader(file, delimiter=";")
+
+        for row in reader:
+            plat = row.get("Platform", "Unknown")
+            if platform and plat.lower() != platform.lower():
+                continue
+
+            try:
+                date = datetime.strptime(row["at"], "%d/%m/%Y %H:%M").date()
+                date_str = str(date)
+            except:
+                continue
+
+            date_count[date_str] += 1
+
+            sentiment = row.get("Hasil Akhir", "").lower()
+            if sentiment in ["positif", "negatif"]:
+                timeline[date_str][plat][sentiment] += 1
+
+    return {
+        "labels": sorted(date_count.keys()),
+        "counts": [date_count[d] for d in sorted(date_count)],
+        "timeline": timeline
+    }
+
 @app.route("/", methods=["GET", "POST"])
 def index():
-    # ✅ ambil hasil dari session (hanya sekali tampil)
-    text_input = session.pop("text_input", None)
-    sentiment_result = session.pop("sentiment_result", None)
-    result_class = session.pop("result_class", None)
-    processed_text = session.pop("processed_text", None)
+    text_input = None
+    sentiment_result = None
+    result_class = None
+    processed_text = None
 
     try:
         db = get_db()
@@ -208,22 +231,12 @@ def index():
         negatif = 0
 
     if request.method == "POST":
-        form_text = request.form.get("user_text")
-        if form_text:
-            sr, rc, pt = predict_sentiment(form_text)
+        text_input = request.form.get("user_text")
+        if text_input:
+            sentiment_result, result_class, processed_text = predict_sentiment(text_input)
 
-            if sr in ["POSITIF", "NEGATIF"]:
-                # ✅ simpan ke DB sekali saja (saat POST)
-                save_result_to_db(form_text, sr.lower())
-
-            # ✅ simpan hasil ke session agar tetap tampil setelah redirect
-            session["text_input"] = form_text
-            session["sentiment_result"] = sr
-            session["result_class"] = rc
-            session["processed_text"] = pt
-
-        # ✅ redirect supaya refresh tidak resubmit (popup hilang + tidak insert ulang)
-        return redirect(url_for("index"))
+            if sentiment_result in ["POSITIF", "NEGATIF"]:
+                save_result_to_db(text_input, sentiment_result.lower())
 
     return render_template(
         "index.html",
@@ -237,34 +250,20 @@ def index():
 
 @app.route("/grafik")
 def grafik():
+    selected_platform = request.args.get("platform")
+
     try:
-        db = get_db()
-        cursor = db.cursor(dictionary=True)
-
-        cursor.execute("SELECT sentiment, COUNT(*) AS total FROM result GROUP BY sentiment")
-        counts = cursor.fetchall()
-
-        positif = next((x["total"] for x in counts if x["sentiment"] == "positif"), 0)
-        negatif = next((x["total"] for x in counts if x["sentiment"] == "negatif"), 0)
-
-        cursor.execute("SELECT id, sentiment FROM result ORDER BY id ASC")
-        timeline = cursor.fetchall()
-
-        cursor.close()
-        db.close()
-
-        labels, comment_counts = get_comment_trend()
+        data = get_comment_trend_by_platform(selected_platform)
 
         return render_template(
             "grafik.html",
-            positif=positif,
-            negatif=negatif,
-            timeline=timeline,
-            labels=labels,
-            comment_counts=comment_counts
+            labels=data["labels"],
+            comment_counts=data["counts"],
+            timeline=data["timeline"]
         )
+
     except Exception as e:
-        return f"Database Error: {e}"
+        return f"Error Grafik: {e}"
 
 @app.route("/upload-csv", methods=["POST"])
 def upload_csv():
@@ -277,36 +276,6 @@ def upload_csv():
     file.save(save_path)
 
     return redirect(url_for("grafik"))
-
-def get_comment_trend():
-    from datetime import datetime
-    from collections import defaultdict
-    import os
-    import csv
-
-    file_path = "docs/uploaded.csv" if os.path.exists("docs/uploaded.csv") else "docs/3000.csv"
-    date_count = defaultdict(int)
-
-    try:
-        with open(file_path, "r", encoding="utf-8") as file:
-            reader = csv.DictReader(file, delimiter=';')
-            for row in reader:
-                try:
-                    dt = datetime.strptime(row["at"], "%Y-%m-%d %H:%M:%S").date()
-                    date_count[str(dt)] += 1
-                except:
-                    pass
-
-        sorted_dates = sorted(date_count.items())
-
-        labels = [d[0] for d in sorted_dates]
-        counts = [d[1] for d in sorted_dates]
-
-        return labels, counts
-
-    except Exception as e:
-        print("CSV Error:", e)
-        return [], []
 
 if __name__ == "__main__":
     app.run(debug=True)
